@@ -69,7 +69,7 @@ describe('buildCatalog', () => {
 		}
 	});
 
-	it('includes external entries with all-pass audits', async () => {
+	it('includes external entries with all-pass audits (no vendored SKILL.md → empty body)', async () => {
 		const rootDir = await createFixtureRoot();
 		await createExternalSkill(rootDir, 'ext-pass-skill', {
 			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' }
@@ -88,6 +88,63 @@ describe('buildCatalog', () => {
 			expect(entry.body_html).toBe('');
 			expect(entry.size_bytes).toBe(0);
 			expect(entry.files).toEqual([]);
+		} finally {
+			await rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('renders vendored SKILL.md body for external entries when present', async () => {
+		const rootDir = await createFixtureRoot();
+		const skillMd = `---
+name: ext-vendored-skill
+description: Upstream description from the vendored SKILL.md
+---
+
+# Vendored External Skill
+
+This is the **body** of the vendored upstream skill content.
+
+- bullet one
+- bullet two
+`;
+
+		await createExternalSkill(rootDir, 'ext-vendored-skill', {
+			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' },
+			skillMd
+		});
+
+		try {
+			const entries = await loadExternalEntries(rootDir);
+			expect(entries).toHaveLength(1);
+			const [name, entry] = entries[0];
+			expect(name).toBe('ext-vendored-skill');
+			expect(entry.body_html).toContain('<h1>Vendored External Skill</h1>');
+			expect(entry.body_html).toContain('<strong>body</strong>');
+			expect(entry.body_html).toContain('<li>bullet one</li>');
+			expect(entry.body_html).not.toContain('Upstream description from the vendored SKILL.md');
+			expect(entry.size_bytes).toBe(Buffer.byteLength(skillMd, 'utf8'));
+			expect(entry.files).toEqual(['SKILL.md']);
+		} finally {
+			await rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('renders vendored SKILL.md body even without YAML frontmatter (e.g. critique reference fragment)', async () => {
+		const rootDir = await createFixtureRoot();
+		const skillMd = `# Critique\n\nA reference fragment with **no** frontmatter at the top.\n`;
+
+		await createExternalSkill(rootDir, 'ext-no-frontmatter', {
+			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' },
+			skillMd
+		});
+
+		try {
+			const entries = await loadExternalEntries(rootDir);
+			expect(entries).toHaveLength(1);
+			const [, entry] = entries[0];
+			expect(entry.body_html).toContain('<h1>Critique</h1>');
+			expect(entry.body_html).toContain('<strong>no</strong>');
+			expect(entry.files).toEqual(['SKILL.md']);
 		} finally {
 			await rm(rootDir, { recursive: true, force: true });
 		}
@@ -254,7 +311,7 @@ interface ExternalAuditConfig {
 async function createExternalSkill(
 	rootDir: string,
 	slug: string,
-	options: { audit: ExternalAuditConfig }
+	options: { audit: ExternalAuditConfig; skillMd?: string }
 ): Promise<void> {
 	const skillDir = path.join(rootDir, 'external', slug);
 	await mkdir(skillDir, { recursive: true });
@@ -284,4 +341,8 @@ external_audit:
 `;
 
 	await writeFile(path.join(skillDir, 'skill.yaml'), yaml, 'utf8');
+
+	if (typeof options.skillMd === 'string') {
+		await writeFile(path.join(skillDir, 'SKILL.md'), options.skillMd, 'utf8');
+	}
 }

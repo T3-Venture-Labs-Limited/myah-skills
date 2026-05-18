@@ -259,6 +259,39 @@ interface ExternalSkillYaml {
 	external_audit: ExternalAudit;
 }
 
+interface ExternalSkillBody {
+	body: string;
+	sizeBytes: number;
+	files: string[];
+}
+
+async function readExternalSkillBody(slugDir: string): Promise<ExternalSkillBody | null> {
+	const skillMdPath = path.join(slugDir, SKILL_FILE_NAME);
+
+	let fileStats;
+	try {
+		fileStats = await stat(skillMdPath);
+	} catch (error) {
+		if (isNodeError(error) && error.code === 'ENOENT') {
+			return null;
+		}
+		throw error;
+	}
+
+	if (!fileStats.isFile()) {
+		return null;
+	}
+
+	const source = await readFile(skillMdPath, 'utf8');
+	const parsed = matter(source);
+
+	return {
+		body: parsed.content.trim(),
+		sizeBytes: fileStats.size,
+		files: [SKILL_FILE_NAME]
+	};
+}
+
 function hasFailedAudit(audit: ExternalAudit): boolean {
 	return audit.trust_hub.status === 'fail' || audit.socket.status === 'fail' || audit.snyk.status === 'fail';
 }
@@ -320,13 +353,14 @@ export async function loadExternalEntries(rootDir: string): Promise<Array<readon
 		}
 
 		const externalRelPath = toPosixPath(path.relative(rootDir, path.join(externalDir, slug)));
+		const skillBody = await readExternalSkillBody(path.join(externalDir, slug));
 		const entry: CatalogEntry = {
 			path: externalRelPath,
 			frontmatter: external.frontmatter,
 			description_html: await renderMarkdownToHtml(external.frontmatter.description),
-			body_html: '',
-			size_bytes: 0,
-			files: [],
+			body_html: skillBody ? await renderMarkdownToHtml(skillBody.body) : '',
+			size_bytes: skillBody ? skillBody.sizeBytes : 0,
+			files: skillBody ? skillBody.files : [],
 			security: {
 				overall: 'pending',
 				scanned_at: '',
