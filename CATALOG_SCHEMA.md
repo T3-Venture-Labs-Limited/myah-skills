@@ -390,6 +390,25 @@ If no `SKILL.md` is present in the external slug directory, the entry
 falls back to placeholder values: `body_html: ''`, `files: []`,
 `size_bytes: 0`.
 
+### Body Heading Normalization (v1.1)
+
+For consistency between internal and external skills — and to avoid
+duplicate-H1 accessibility issues with the marketplace page chrome
+(which renders the skill name as its own `<h1>`) — `body_html` is
+normalized at build time for **every** skill (internal and external):
+
+1. If the body starts with a top-level `<h1>`, that heading is stripped.
+2. Remaining headings are promoted so the shallowest becomes `<h2>`
+   (e.g., a body containing only `<h3>` and `<h4>` is promoted to
+   `<h2>` and `<h3>`).
+
+The normalization runs on the mdast AST (via a `remark` plugin), so
+headings inside fenced code blocks, indented HTML blocks, and similar
+constructs are not affected.
+
+`description_html` is **not** normalized — descriptions are single-line
+and have no headings.
+
 ---
 
 ## Curated Category List (v1)
