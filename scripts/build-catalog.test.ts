@@ -25,7 +25,10 @@ describe('buildCatalog', () => {
 			expect(Object.keys(catalog.skills)).toEqual(['alpha-skill', 'zeta-skill']);
 			expect(Object.keys(catalog.bundles)).toEqual(['starter-bundle']);
 			expect(catalog.categories).toEqual(['analytics', 'operations']);
-			expect(catalog.skills['alpha-skill'].body_html).toContain('<h1>Alpha Skill</h1>');
+			// Body normalization strips the leading H1 (page chrome owns the title);
+			// remaining content still renders.
+			expect(catalog.skills['alpha-skill'].body_html).not.toContain('<h1>');
+			expect(catalog.skills['alpha-skill'].body_html).toContain('<li>First bullet</li>');
 			expect(catalog.skills['alpha-skill'].description_html).toContain('<p>Alpha description');
 			expect(catalog.skills['alpha-skill'].files).toEqual(['docs/guide.md', 'SKILL.md']);
 			expect(catalog.skills['alpha-skill'].security.overall).toBe('pending');
@@ -118,7 +121,8 @@ This is the **body** of the vendored upstream skill content.
 			expect(entries).toHaveLength(1);
 			const [name, entry] = entries[0];
 			expect(name).toBe('ext-vendored-skill');
-			expect(entry.body_html).toContain('<h1>Vendored External Skill</h1>');
+			// Body normalization strips the leading H1 (page chrome owns the title).
+			expect(entry.body_html).not.toContain('<h1>');
 			expect(entry.body_html).toContain('<strong>body</strong>');
 			expect(entry.body_html).toContain('<li>bullet one</li>');
 			expect(entry.body_html).not.toContain('Upstream description from the vendored SKILL.md');
@@ -142,9 +146,78 @@ This is the **body** of the vendored upstream skill content.
 			const entries = await loadExternalEntries(rootDir);
 			expect(entries).toHaveLength(1);
 			const [, entry] = entries[0];
-			expect(entry.body_html).toContain('<h1>Critique</h1>');
+			// Body normalization strips the leading H1; only the body paragraph remains.
+			expect(entry.body_html).not.toContain('<h1>');
 			expect(entry.body_html).toContain('<strong>no</strong>');
 			expect(entry.files).toEqual(['SKILL.md']);
+		} finally {
+			await rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('promotes H3-only body so shallowest heading becomes H2 (critique-like)', async () => {
+		const rootDir = await createFixtureRoot();
+		const skillMd = `### Setup\n\nSome content.\n\n#### Subsection\n\nMore content.\n\n### Gather\n\nMore.\n`;
+
+		await createExternalSkill(rootDir, 'ext-h3-only', {
+			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' },
+			skillMd
+		});
+
+		try {
+			const entries = await loadExternalEntries(rootDir);
+			expect(entries).toHaveLength(1);
+			const [, entry] = entries[0];
+			expect(entry.body_html).not.toContain('<h1>');
+			expect(entry.body_html).toContain('<h2>Setup</h2>');
+			expect(entry.body_html).toContain('<h2>Gather</h2>');
+			expect(entry.body_html).toContain('<h3>Subsection</h3>');
+		} finally {
+			await rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('does not touch hash-prefixed lines inside fenced code blocks', async () => {
+		const rootDir = await createFixtureRoot();
+		const skillMd = '# Real Heading\n\n```bash\n# install foo\n# step 2\n```\n\nAfter the fence.\n';
+
+		await createExternalSkill(rootDir, 'ext-code-fence', {
+			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' },
+			skillMd
+		});
+
+		try {
+			const entries = await loadExternalEntries(rootDir);
+			expect(entries).toHaveLength(1);
+			const [, entry] = entries[0];
+			// The leading H1 is stripped (page chrome owns the title), and the
+			// "# install foo" / "# step 2" lines inside the bash fence are
+			// rendered as code, not headings.
+			expect(entry.body_html).not.toContain('<h1>');
+			expect(entry.body_html).toMatch(/<code[^>]*>[\s\S]*# install foo[\s\S]*<\/code>/);
+			expect(entry.body_html).not.toContain('<h1>install foo</h1>');
+			expect(entry.body_html).not.toContain('<h2>install foo</h2>');
+		} finally {
+			await rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('strips setext-style H1 ("Title\\n=====") just like ATX H1', async () => {
+		const rootDir = await createFixtureRoot();
+		const skillMd = 'Setext Title\n=====\n\nBody content here.\n\n## Section\n\nMore.\n';
+
+		await createExternalSkill(rootDir, 'ext-setext-h1', {
+			audit: { trust_hub: 'pass', socket: 'pass', snyk: 'pass' },
+			skillMd
+		});
+
+		try {
+			const entries = await loadExternalEntries(rootDir);
+			expect(entries).toHaveLength(1);
+			const [, entry] = entries[0];
+			expect(entry.body_html).not.toContain('<h1>');
+			expect(entry.body_html).toContain('Body content here.');
+			expect(entry.body_html).toContain('<h2>Section</h2>');
 		} finally {
 			await rm(rootDir, { recursive: true, force: true });
 		}

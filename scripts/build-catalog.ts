@@ -14,6 +14,7 @@ import { unified } from 'unified';
 
 import type { BundleManifest, Catalog, CatalogEntry, ExternalAudit, SecurityAuditResult, SkillFrontmatter } from '../types/skill.js';
 import { existsSync, readFileSync } from 'node:fs';
+import type { Heading, Root } from 'mdast';
 
 const execFileAsync = promisify(execFile);
 const SKILL_FILE_NAME = 'SKILL.md';
@@ -61,7 +62,7 @@ export async function buildCatalog(options: BuildCatalogOptions = {}): Promise<C
 				path: skillRelPath,
 				frontmatter: parsedSkill.frontmatter,
 				description_html: await renderMarkdownToHtml(parsedSkill.frontmatter.description),
-				body_html: await renderMarkdownToHtml(parsedSkill.body),
+				body_html: await renderBodyToHtml(parsedSkill.body),
 				size_bytes: stats.sizeBytes,
 				files: stats.files,
 				security: readAuditResult(parsedSkill.frontmatter.name),
@@ -130,6 +131,34 @@ export function parseBundleManifest(source: string): BundleManifest {
 
 export async function renderMarkdownToHtml(markdown: string): Promise<string> {
 	const rendered = await unified().use(remarkParse).use(remarkRehype).use(rehypeSanitize).use(rehypeStringify).process(markdown);
+	return String(rendered);
+}
+
+function normalizeHeadings() {
+	return (tree: Root) => {
+		const kids = tree.children;
+		if (kids[0]?.type === 'heading' && (kids[0] as Heading).depth === 1) {
+			kids.shift();
+		}
+		const headings = kids.filter((node): node is Heading => node.type === 'heading');
+		if (headings.length === 0) return;
+		const minDepth = Math.min(...headings.map((heading) => heading.depth));
+		const delta = minDepth > 2 ? minDepth - 2 : 0;
+		if (delta === 0) return;
+		for (const heading of headings) {
+			heading.depth = Math.max(1, heading.depth - delta) as Heading['depth'];
+		}
+	};
+}
+
+export async function renderBodyToHtml(markdown: string): Promise<string> {
+	const rendered = await unified()
+		.use(remarkParse)
+		.use(normalizeHeadings)
+		.use(remarkRehype)
+		.use(rehypeSanitize)
+		.use(rehypeStringify)
+		.process(markdown);
 	return String(rendered);
 }
 
@@ -358,7 +387,7 @@ export async function loadExternalEntries(rootDir: string): Promise<Array<readon
 			path: externalRelPath,
 			frontmatter: external.frontmatter,
 			description_html: await renderMarkdownToHtml(external.frontmatter.description),
-			body_html: skillBody ? await renderMarkdownToHtml(skillBody.body) : '',
+			body_html: skillBody ? await renderBodyToHtml(skillBody.body) : '',
 			size_bytes: skillBody ? skillBody.sizeBytes : 0,
 			files: skillBody ? skillBody.files : [],
 			security: {
