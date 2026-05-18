@@ -376,9 +376,19 @@ catalog, and **skips** any entry where any audit check has `status: 'fail'`.
 Skipped entries emit a `console.warn` during the build.
 
 Internal skills (under `skills/`) always have `source: 'internal'` and no
-`external_audit` field. External skills always have `source: 'skills.sh'`,
-an `identifier` matching their slug, and placeholder values for `body_html`,
-`files`, and `size_bytes`.
+`external_audit` field. External skills always have `source: 'skills.sh'` and
+an `identifier` matching their slug.
+
+If an external skill has a vendored upstream copy of its body content at
+`external/<slug>/SKILL.md`, the build script renders that body into
+`body_html`, sets `files` to `['SKILL.md']`, and reports the real
+`size_bytes` of the file. YAML frontmatter inside the vendored `SKILL.md`
+is ignored (the authoritative metadata lives in `skill.yaml`); only the
+markdown body is rendered.
+
+If no `SKILL.md` is present in the external slug directory, the entry
+falls back to placeholder values: `body_html: ''`, `files: []`,
+`size_bytes: 0`.
 
 ---
 
